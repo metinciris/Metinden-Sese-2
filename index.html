@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Türkçe Lokal TTS (Piper)</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Arial;max-width:980px;margin:28px auto;padding:0 14px}
+    textarea{width:100%;height:220px;font-size:16px;padding:12px}
+    .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:12px 0}
+    input[type=text],input[type=number]{padding:10px;font-size:16px}
+    button{padding:10px 14px;font-size:16px;cursor:pointer}
+    .box{background:#f6f6f6;border-radius:12px;padding:12px;margin-top:12px}
+    .chip{background:#fff;border:1px solid #ddd;border-radius:999px;padding:8px 10px}
+    .muted{color:#666;font-size:14px}
+    audio{width:100%}
+    code{background:#eee;padding:2px 6px;border-radius:8px}
+  </style>
+</head>
+<body>
+  <h2>Türkçe Lokal TTS (Piper) — GitHub Pages arayüz + localhost servis</h2>
+  <p class="muted">
+    Bu sayfa <b>statik</b>. Ses üretimi için bilgisayarında <code>local_server/run.bat</code> çalışıyor olmalı.
+  </p>
+
+  <div class="row">
+    <label class="chip">
+      Local API:
+      <input id="apiBase" type="text" value="http://127.0.0.1:5005" style="min-width:320px">
+    </label>
+    <button onclick="ping()">Servisi kontrol et</button>
+  </div>
+
+  <textarea id="text" placeholder="Metni buraya yapıştır...">Merhaba. Bu ses Piper ile bilgisayarında yerel olarak üretiliyor.</textarea>
+
+  <div class="row">
+    <label class="chip">Dosya adı:
+      <input id="name" type="text" placeholder="opsiyonel (örn: duyuru)">
+    </label>
+    <label class="chip"><input id="timestamp" type="checkbox" checked> zaman damgası ekle</label>
+  </div>
+
+  <div class="row">
+    <label class="chip"><input id="fast" type="checkbox"> hızlı</label>
+    <label class="chip"><input id="slow" type="checkbox"> yavaş</label>
+    <label class="chip"><input id="calm" type="checkbox"> sakin</label>
+    <label class="chip"><input id="lively" type="checkbox"> canlı</label>
+    <label class="chip"><input id="quiet" type="checkbox"> sesi azalt</label>
+  </div>
+
+  <div class="row">
+    <button onclick="speak(false)">Üret + Çal</button>
+    <button onclick="speak(true)">Üret + İndir</button>
+  </div>
+
+  <div class="box" id="status">Hazır.</div>
+
+  <div class="box" id="playerBox" style="display:none">
+    <audio id="player" controls></audio>
+    <div class="muted" id="fileInfo"></div>
+  </div>
+
+<script>
+function base() {
+  return (document.getElementById("apiBase").value || "").replace(/\/+$/,'');
+}
+function setStatus(s){ document.getElementById("status").textContent = s; }
+
+async function ping(){
+  setStatus("Kontrol ediliyor...");
+  try{
+    const r = await fetch(base()+"/health", { method:"GET" });
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const j = await r.json();
+    setStatus("OK: " + (j.model || "model") + " | " + (j.voice || "voice"));
+  }catch(e){
+    setStatus("Servise ulaşılamadı. local_server/run.bat çalışıyor mu? Detay: "+e.message);
+  }
+}
+
+async function speak(download){
+  const text = document.getElementById("text").value.trim();
+  if(!text){ setStatus("Metin boş olamaz."); return; }
+
+  setStatus("Üretiliyor...");
+  document.getElementById("playerBox").style.display="none";
+
+  const payload = {
+    text,
+    name: document.getElementById("name").value.trim(),
+    timestamp: document.getElementById("timestamp").checked,
+    download,
+    opts: {
+      fast: document.getElementById("fast").checked,
+      slow: document.getElementById("slow").checked,
+      calm: document.getElementById("calm").checked,
+      lively: document.getElementById("lively").checked,
+      quiet: document.getElementById("quiet").checked,
+    }
+  };
+
+  try{
+    const r = await fetch(base()+"/tts", {
+      method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    if(!r.ok){
+      const t = await r.text();
+      throw new Error(t || ("HTTP "+r.status));
+    }
+
+    if(download){
+      const blob = await r.blob();
+      let filename = "ses.wav";
+      const cd = r.headers.get("Content-Disposition") || "";
+      const m = /filename="([^"]+)"/.exec(cd);
+      if(m && m[1]) filename = m[1];
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      setStatus("İndirildi: "+filename);
+      return;
+    }
+
+    const j = await r.json();
+    const audioUrl = base()+j.url + "?v=" + Date.now();
+
+    const player = document.getElementById("player");
+    player.src = audioUrl;
+    document.getElementById("fileInfo").textContent = "Dosya: " + j.filename;
+    document.getElementById("playerBox").style.display="block";
+
+    await player.play();
+    setStatus("Çalıyor: "+j.filename);
+  }catch(e){
+    setStatus("Hata: "+e.message);
+  }
+}
+</script>
+</body>
+</html>
